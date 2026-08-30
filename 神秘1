@@ -1,0 +1,39 @@
+#如果你想直接获取所有可能的下载链接
+from crawler import TouchGalCrawler
+from urllib.parse import urljoin
+import re
+
+def extract_download_links_simple():
+    crawler = TouchGalCrawler(delay=3)
+    
+    # 先获取游戏列表
+    games = crawler.crawl_list(max_pages=2, save_format='json')
+    
+    all_downloads = []
+    
+    for game in games[:10]:  # 只处理前10个游戏
+        print(f"\n正在处理: {game.title}")
+        
+        # 获取游戏详情页
+        html = crawler.get_page(game.link)
+        if not html:
+            continue
+        
+        # 方法1：使用现有的解析方法
+        detail = crawler.parse_game_detail(html, game.link)
+        if detail.download_links:
+            print(f"找到 {len(detail.download_links)} 个下载链接")
+            for link in detail.download_links:
+                print(f"  - {link['text']}: {link['url']}")
+                all_downloads.append({
+                    'game_title': detail.title,
+                    'link_text': link['text'],
+                    'url': link['url']
+                })
+    
+    # 保存结果
+    import json
+    with open('download_links.json', 'w', encoding='utf-8') as f:
+        json.dump(all_downloads, f, ensure_ascii=False, indent=2)
+    
+    return all_downloads
