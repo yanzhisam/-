@@ -1,0 +1,165 @@
+#完整的下载链接提取器
+class DownloadLinkExtractor:
+    def __init__(self):
+        self.crawler = TouchGalCrawler(delay=5)
+        self.download_domains = [
+            'pan.baidu.com', 'drive.google.com', 'mega.nz', 
+            '115.com', 'aliyundrive.com', 'quark.cn', 'xunlei.com'
+        ]
+        
+    def extract_all_links(self, max_games=20):
+        """提取所有游戏的下载链接"""
+        all_results = []
+        
+        # 获取游戏列表
+        games = self.crawler.crawl_list(max_pages=3)
+        
+        for i, game in enumerate(games[:max_games], 1):
+            print(f"\n[{i}/{min(max_games, len(games))}] 处理: {game.title}")
+            
+            html = self.crawler.get_page(game.link)
+            if not html:
+                continue
+            
+            result = {
+                'game_title': game.title,
+                'game_url': game.link,
+                'download_links': [],
+                'extraction_time': datetime.now().isoformat()
+            }
+            
+            # 提取各种下载链接
+            links = self._extract_from_html(html, game.link)
+            result['download_links'] = links
+            
+            if links:
+                print(f"  找到 {len(links)} 个下载链接")
+                all_results.append(result)
+            else:
+                print(f"  未找到下载链接")
+        
+        # 保存结果
+        self._save_results(all_results)
+        return all_results
+    
+    def _extract_from_html(self, html, base_url):
+        """从HTML中提取下载链接"""
+        soup = BeautifulSoup(html, 'html.parser')
+        found_links = []
+        
+        # 1. 提取所有<a>标签
+        for a_tag in soup.find_all('a', href=True):
+            href = a_tag['href']
+            text = a_tag.get_text(strip=True)
+            
+            # 检查是否是下载链接
+            if self._is_download_link(href, text):
+                full_url = urljoin(base_url, href)
+                link_info = {
+                    'url': full_url,
+                    'text': text,
+                    'type': self._identify_link_type(full_url, text)
+                }
+                found_links.append(link_info)
+        
+        # 2. 提取onclick中的链接
+        for element in soup.find_all(onclick=True):
+            onclick = element['onclick']
+            urls = re.findall(r'https?://[^\s"\'<>]+', onclick)
+            for url in urls:
+                if self._is_download_link(url, ''):
+                    link_info = {
+                        'url': url,
+                        'text': element.get_text(strip=True) or 'onclick链接',
+                        'type': self._identify_link_type(url, '')
+                    }
+                    found_links.append(link_info)
+        
+        # 3. 提取data属性中的链接
+        for element in soup.find_all():
+            for attr in ['data-url', 'data-link', 'data-href', 'data-download']:
+                if attr in element.attrs:
+                    url = element[attr]
+                    if self._is_download_link(url, ''):
+                        full_url = urljoin(base_url, url)
+                        link_info = {
+                            'url': full_url,
+                            'text': element.get_text(strip=True) or f'{attr}链接',
+                            'type': self._identify_link_type(full_url, '')
+                        }
+                        found_links.append(link_info)
+        
+        # 去重
+        unique_links = []
+        seen_urls = set()
+        for link in found_links:
+            if link['url'] not in seen_urls:
+                seen_urls.add(link['url'])
+                unique_links.append(link)
+        
+        return unique_links
+    
+    def _is_download_link(self, url, text):
+        """判断是否是下载链接"""
+        url_lower = url.lower()
+        text_lower = text.lower()
+        
+        # 检查是否包含下载关键词
+        download_keywords = ['download', '下载', '网盘', 'pan', 'drive', 'mega', '提取码']
+        if any(keyword in url_lower or keyword in text_lower for keyword in download_keywords):
+            return True
+        
+        # 检查是否是已知的网盘域名
+        if any(domain in url_lower for domain in self.download_domains):
+            return True
+        
+        # 检查文件扩展名
+        file_extensions = ['.rar', '.zip', '.7z', '.iso', '.exe', '.torrent']
+        if any(ext in url_lower for ext in file_extensions):
+            return True
+        
+        return False
+    
+    def _identify_link_type(self, url, text):
+        """识别链接类型"""
+        url_lower = url.lower()
+        
+        if 'pan.baidu.com' in url_lower:
+            return '百度网盘'
+        elif 'drive.google.com' in url_lower:
+            return 'Google Drive'
+        elif 'mega.nz' in url_lower:
+            return 'Mega'
+        elif '115.com' in url_lower:
+            return '115网盘'
+        elif 'aliyundrive.com' in url_lower:
+            return '阿里云盘'
+        elif '.torrent' in url_lower:
+            return 'BT种子'
+        elif any(ext in url_lower for ext in ['.rar', '.zip', '.7z', '.iso']):
+            return '直接下载'
+        else:
+            return '其他'
+    
+    def _save_results(self, results):
+        """保存提取结果"""
+        # 保存为JSON
+        with open('download_links_full.json', 'w', encoding='utf-8') as f:
+            json.dump(results, f, ensure_ascii=False, indent=2)
+        
+        # 保存为CSV（便于Excel查看）
+        import csv
+        with open('download_links.csv', 'w', newline='', encoding='utf-8-sig') as f:
+            writer = csv.writer(f)
+            writer.writerow(['游戏标题', '链接类型', '链接文本', 'URL'])
+            
+            for result in results:
+                for link in result['download_links']:
+                    writer.writerow([
+                        result['game_title'],
+                        link['type'],
+                        link['text'],
+                        link['url']
+                    ])
+        
+        print(f"\n结果已保存到 download_links_full.json 和 download_links.csv")
