@@ -1,0 +1,55 @@
+#如果你想解析隐藏的下载链接
+from bs4 import BeautifulSoup
+import base64
+import json
+
+def extract_hidden_links():
+    crawler = TouchGalCrawler(delay=3)
+    games = crawler.crawl_list(max_pages=1)
+    
+    for game in games[:5]:
+        html = crawler.get_page(game.link)
+        if not html:
+            continue
+        
+        soup = BeautifulSoup(html, 'html.parser')
+        print(f"\n处理游戏: {game.title}")
+        
+        # 1. 检查所有的<a>标签
+        for a_tag in soup.find_all('a', href=True):
+            href = a_tag['href']
+            text = a_tag.get_text(strip=True)
+            
+            # 检查是否包含下载相关关键词
+            if any(keyword in text.lower() or keyword in href.lower() 
+                   for keyword in ['下载', 'download', '网盘', 'pan', 'drive']):
+                print(f"  链接文本: {text}")
+                print(f"  链接地址: {href}")
+        
+        # 2. 检查按钮
+        for button in soup.find_all(['button', 'input'], type='button'):
+            onclick = button.get('onclick', '')
+            if onclick and 'download' in onclick.lower():
+                print(f"  按钮点击事件: {onclick}")
+        
+        # 3. 检查JavaScript中的链接
+        for script in soup.find_all('script'):
+            script_text = script.string
+            if script_text:
+                # 查找JavaScript中的URL
+                urls = re.findall(r'https?://[^\s"\'<>]+', script_text)
+                for url in urls:
+                    if any(domain in url for domain in ['pan.baidu', 'drive.google', 'mega.nz']):
+                        print(f"  JS中的链接: {url}")
+        
+        # 4. 检查data属性
+        for element in soup.find_all(attrs={"data-url": True}):
+            data_url = element['data-url']
+            print(f"  data-url属性: {data_url}")
+        
+        # 5. 检查隐藏的输入框
+        for input_tag in soup.find_all('input', type='hidden'):
+            name = input_tag.get('name', '')
+            value = input_tag.get('value', '')
+            if any(keyword in name.lower() for keyword in ['download', 'link', 'url']):
+                print(f"  隐藏输入框 - {name}: {value}")
