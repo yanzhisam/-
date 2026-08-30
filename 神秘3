@@ -1,0 +1,51 @@
+如果你想处理加密链接
+def decode_links():
+    """处理各种编码的下载链接"""
+    
+    def try_decode_base64(text):
+        """尝试Base64解码"""
+        try:
+            # 添加padding
+            padding = 4 - len(text) % 4
+            if padding != 4:
+                text += '=' * padding
+            decoded = base64.b64decode(text).decode('utf-8')
+            return decoded
+        except:
+            return None
+    
+    def try_decode_hex(text):
+        """尝试十六进制解码"""
+        try:
+            # 移除可能的分隔符
+            text = text.replace('\\x', '').replace(' ', '')
+            return bytes.fromhex(text).decode('utf-8')
+        except:
+            return None
+    
+    crawler = TouchGalCrawler(delay=3)
+    games = crawler.crawl_list(max_pages=1)
+    
+    for game in games[:5]:
+        html = crawler.get_page(game.link)
+        if not html:
+            continue
+        
+        soup = BeautifulSoup(html, 'html.parser')
+        print(f"\n游戏: {game.title}")
+        
+        # 查找所有可能的编码链接
+        for element in soup.find_all(['div', 'span', 'p', 'a']):
+            text = element.get_text(strip=True)
+            
+            # 检查是否可能是编码的链接
+            if len(text) > 20 and not text.startswith('http'):
+                # 尝试Base64解码
+                decoded = try_decode_base64(text)
+                if decoded and 'http' in decoded:
+                    print(f"  Base64解码: {decoded}")
+                
+                # 尝试十六进制解码
+                decoded = try_decode_hex(text)
+                if decoded and 'http' in decoded:
+                    print(f"  Hex解码: {decoded}")
